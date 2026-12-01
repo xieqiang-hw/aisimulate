@@ -19,6 +19,17 @@
 @media(max-width:420px){.info-item{grid-template-columns:82px minmax(0,1fr);gap:8px}.info-card{padding:14px}}
 
 .controls [hidden]{display:none}
+.bandwidth-label{display:block;font-size:13px;color:var(--muted);font-weight:600}
+.bandwidth-picker{position:relative;margin:6px 0 0;background:none;border:0;padding:0}
+.bandwidth-picker summary{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:43px;border:1px solid var(--line);border-radius:9px;padding:8px 11px;background:#f8faf7;font-weight:500;cursor:pointer;list-style:none}
+.bandwidth-picker summary::-webkit-details-marker{display:none}
+.bandwidth-picker summary::after{content:"▾";flex:none;color:var(--muted)}
+.bandwidth-menu{position:absolute;z-index:4;top:calc(100% + 6px);left:0;min-width:max(100%,185px);margin:0;padding:12px;border:1px solid var(--line);border-radius:10px;background:#fff;box-shadow:0 8px 20px #18333024}
+.bandwidth-menu label{display:flex;align-items:center;gap:9px;padding:4px 0;cursor:pointer;white-space:nowrap}
+.bandwidth-menu input{width:auto;min-height:0;margin:0;accent-color:#187d6b}
+.bandwidth-menu button{padding:3px 10px;margin-bottom:4px}
+.bandwidth-menu small{display:block;margin-top:5px;color:var(--muted)}
+
 </style></head><body><main><header class="report-head">
 <div class="eyebrow">SWE-chat · 场景 1</div>
 <h1 id="title"></h1>
@@ -35,7 +46,7 @@
 <p id="datasetFootnote" class="info-footnote"></p>
 </section>
 </div>
-<section class="panel"><div class="controls"><label id="outputControl" hidden>输出 token<select id="outputMode"><option value="original">原始输出长度</option><option value="one">每条 1 token</option></select></label><label>标称叠加倍率<select id="factor"></select></label><label>speedup<select id="speed"></select></label><label>SSD 读带宽<select id="bandwidth"></select></label><label>纵轴范围<select id="axis"><option value="local">从最小值附近开始</option><option value="zero">从 0 开始</option></select></label></div><p id="status" class="hint"></p><p id="selectionNote" class="notice"></p></section>
+<section class="panel"><div class="controls"><label id="outputControl" hidden>输出 token<select id="outputMode"><option value="original">原始输出长度</option><option value="one">每条 1 token</option></select></label><label>标称叠加倍率<select id="factor"></select></label><label>speedup<select id="speed"></select></label><label id="bandwidthSingle">SSD 读带宽<select id="bandwidth"></select></label><div id="bandwidthMulti" hidden><span class="bandwidth-label" id="bandwidthLabel">SSD 读带宽</span><details class="bandwidth-picker" id="bandwidthPicker"><summary id="bandwidthSummary">全部读带宽</summary><fieldset class="bandwidth-menu" aria-labelledby="bandwidthLabel"><button type="button" id="bandwidthAll">全选</button><div id="bandwidthChoices"></div><small>至少选择一档 · GB/s / TP</small></fieldset></details></div><label>纵轴范围<select id="axis"><option value="local">从最小值附近开始</option><option value="zero">从 0 开始</option></select></label></div><p id="status" class="hint"></p><p id="selectionNote" class="notice"></p></section>
 <section class="panel"><div class="tabs" role="tablist" aria-label="图表视图"><button id="capacityTab" class="on" role="tab" aria-selected="true" aria-controls="mainCharts">DRAM 容量扫描</button><button id="readTab" role="tab" aria-selected="false" aria-controls="mainCharts">SSD 读带宽扫描</button><button id="compareTab" role="tab" aria-selected="false" aria-controls="comparisonPanel">带宽与容量对照</button></div></section>
 <section class="panel" id="mainCharts"><div class="row"><h2>缓存复用与请求性能</h2><div class="two-controls" style="margin:0"><label>上图复用指标<select id="reuse"></select></label><label>下图性能指标<select id="metric"></select></label></div></div><p class="hint">上下图共用横轴。未完成配置不画成 0，缺失配置处断开曲线；图中数据为整场汇总。</p><div id="legend" class="legend"></div><h3 id="reuseTitle" style="margin-top:16px"></h3><div class="chart"><canvas id="reuseChart" aria-label="分层KV复用率"></canvas><div class="tip"></div></div><h3 id="metricTitle" style="margin-top:20px"></h3><div class="chart"><canvas id="metricChart" aria-label="请求性能指标"></canvas><div class="tip"></div></div></section>
 <section class="panel" id="comparisonPanel" hidden><h2>提高读带宽，能否接近较大 DRAM 的结果？</h2><p class="hint">固定当前负载与 speedup，单轮 token 预算始终为 16,384。虚线取参考配置的一个实际结果；较小 DRAM 曲线只展示不低于参考带宽的档位。</p><div class="two-controls"><label>参考 DRAM<select id="referenceDram"></select></label><label>参考读带宽<select id="referenceRead"></select></label><label>较小 DRAM<select id="smallerDram"></select></label><label>对比指标<select id="compareMetric"></select></label></div><div id="compareLegend" class="legend"></div><div class="chart"><canvas id="compareChart" aria-label="较小DRAM带宽提升与容量对照"></canvas><div class="tip"></div></div><p id="compareNote" class="hint"></p></section>
@@ -49,10 +60,57 @@ function options(id,values,current){$(id).replaceChildren(...values.map(([v,labe
 function values(rows,key){return [...new Set(rows.map(r=>r[key]))].sort((a,b)=>a-b)}
 const modeRows=()=>DATA.rows.filter(r=>Boolean(r.output_token_limit)===($('outputMode').value==='one'));
 function loadRows(){return modeRows().filter(r=>r.budget===16384&&r.factor===+$('factor').value&&r.speedup===+$('speed').value)}
-function configure(level=0){const f=$('factor').value|| (DATA.model==='minimax'?'32':'16'),s=$('speed').value||'1',b=$('bandwidth').value||'all';if(level<=0){const rows=modeRows().filter(r=>r.budget===16384);options('factor',values(rows,'factor').map(v=>[v,v+'×']),f)}if(level<=1){const rows=modeRows().filter(r=>r.budget===16384&&r.factor===+$('factor').value);options('speed',values(rows,'speedup').map(v=>[v,v===1?'1 · 原时间间隔':v+' · 间隔 ×'+fmt(1/v)]),s)}if(level<=2)options('bandwidth',[['all','全部读带宽'],...values(loadRows(),'read_gbps').map(v=>[v,v+' GB/s / TP'])],b);render()}
+const multiBandwidth=DATA.model==='minimax';
+let pickedBandwidths=null;
+$('bandwidthSingle').hidden=multiBandwidth;
+$('bandwidthMulti').hidden=!multiBandwidth;
+
+function visibleBandwidths(rows){
+  const available=values(rows,'read_gbps');
+  if(multiBandwidth)return pickedBandwidths===null?available:available.filter(v=>pickedBandwidths.has(v));
+  return $('bandwidth').value==='all'?available:available.filter(v=>v===+$('bandwidth').value);
+}
+
+function syncBandwidths(available){
+  const current=available.filter(v=>pickedBandwidths===null||pickedBandwidths.has(v));
+  pickedBandwidths=!current.length||current.length===available.length?null:new Set(current);
+  const selected=pickedBandwidths??new Set(available);
+  $('bandwidthSummary').textContent=pickedBandwidths===null?'全部读带宽':Array.from(selected).join('、')+' GB/s';
+  $('bandwidthAll').disabled=pickedBandwidths===null;
+  $('bandwidthChoices').replaceChildren(...available.map(value=>{
+    const label=document.createElement('label'), input=document.createElement('input');
+    input.type='checkbox';input.value=value;input.checked=selected.has(value);
+    input.disabled=input.checked&&selected.size===1;
+    input.addEventListener('change',()=>{
+      const checked=new Set(selected);
+      if(input.checked)checked.add(value);else checked.delete(value);
+      pickedBandwidths=checked;
+      syncBandwidths(available);
+      $('bandwidthChoices').querySelectorAll('input').forEach(control=>{if(control.value===String(value)&&!control.disabled)control.focus();});
+      render();
+    });
+    label.append(input,String(value)+' GB/s');
+    return label;
+  }));
+}
+
+$('bandwidthAll').onclick=()=>{
+  pickedBandwidths=null;
+  syncBandwidths(values(loadRows(),'read_gbps'));
+  $('bandwidthSummary').focus();
+  render();
+};
+document.addEventListener('click',event=>{
+  if(!$('bandwidthPicker').contains(event.target))$('bandwidthPicker').open=false;
+});
+$('bandwidthPicker').addEventListener('keydown',event=>{
+  if(event.key==='Escape'){$('bandwidthPicker').open=false;$('bandwidthSummary').focus();}
+});
+
+function configure(level=0){const f=$('factor').value|| (DATA.model==='minimax'?'32':'16'),s=$('speed').value||'1',b=$('bandwidth').value||'all';if(level<=0){const rows=modeRows().filter(r=>r.budget===16384);options('factor',values(rows,'factor').map(v=>[v,v+'×']),f)}if(level<=1){const rows=modeRows().filter(r=>r.budget===16384&&r.factor===+$('factor').value);options('speed',values(rows,'speedup').map(v=>[v,v===1?'1 · 原时间间隔':v+' · 间隔 ×'+fmt(1/v)]),s)}if(level<=2){const available=values(loadRows(),'read_gbps');if(multiBandwidth)syncBandwidths(available);else options('bandwidth',[['all','全部读带宽'],...available.map(v=>[v,v+' GB/s / TP'])],b)}render()}
 function plot(id,xs,series,key,xLabel){const canvas=$(id),rect=canvas.getBoundingClientRect(),w=rect.width,h=rect.height,dpr=devicePixelRatio||1;canvas.width=w*dpr;canvas.height=h*dpr;const c=canvas.getContext('2d');c.setTransform(dpr,0,0,dpr,0,0);const L=w<600?60:80,R=w-24,T=30,B=h-45,m=metrics.get(key);const vals=series.flatMap(s=>s.points.map(p=>p.y)).filter(Number.isFinite);c.font='12px Segoe UI,Microsoft YaHei';c.fillStyle='#65796f';c.fillText(m.label+'（'+m.unit+'）',L,15);if(!vals.length){c.textAlign='center';c.fillText('该筛选范围没有已完成且具有此指标的结果。',w/2,h/2);plots[id]={xs,series,L,R,T,B,w,h};return}let low=Math.min(...vals),high=Math.max(...vals),span=high-low||Math.max(Math.abs(high)*.1,1);low=$('axis').value==='zero'?0:Math.max(0,low-span*.13);high+=span*.15;if(high<=low)high=low+1;const xlo=Math.min(...xs),xhi=Math.max(...xs),x=v=>xs.length===1?(L+R)/2:L+(v-xlo)/(xhi-xlo)*(R-L),y=v=>B-(v-low)/(high-low)*(B-T);for(let i=0;i<=4;i++){const v=low+(high-low)*i/4;c.strokeStyle='#e4ebe2';c.beginPath();c.moveTo(L,y(v));c.lineTo(R,y(v));c.stroke();c.textAlign='right';c.fillStyle='#65796f';c.fillText(fmt(v,high>10000?0:3),L-10,y(v)+4)}for(const v of xs){c.textAlign='center';c.fillStyle='#65796f';c.fillText(fmt(v,0),x(v),B+22)}c.textAlign='right';c.fillText(xLabel,R,h-3);
  for(const s of series){c.strokeStyle=s.color;c.fillStyle=s.color;c.lineWidth=2;c.setLineDash(s.dashed?[6,5]:[]);c.beginPath();let connected=false;for(const p of s.points){if(!Number.isFinite(p.y)){connected=false;continue}if(connected)c.lineTo(x(p.x),y(p.y));else c.moveTo(x(p.x),y(p.y));connected=true}c.stroke();c.setLineDash([]);for(const p of s.points){if(!Number.isFinite(p.y))continue;c.beginPath();c.arc(x(p.x),y(p.y),3.5,0,Math.PI*2);c.fill()}}plots[id]={xs,series,L,R,T,B,w,h,x,key};}
-function seriesFor(key){const rows=loadRows(),bw=$('bandwidth').value;if(mode==='capacity'){const xs=values(rows,'dram_gb'),bands=bw==='all'?values(rows,'read_gbps'):[+bw];return {xs,series:bands.map((n,i)=>({name:n+' GB/s / TP',color:palette[i%palette.length],points:xs.map(x=>{const r=rows.find(r=>r.dram_gb===x&&r.read_gbps===n);return{x,y:value(r,key),row:r}})})),xLabel:'P 侧 DRAM（GB）'}}const xs=values(rows,'read_gbps').filter(v=>bw==='all'||v===+bw);return {xs,series:values(rows,'dram_gb').map((n,i)=>({name:fmt(n,0)+' GB DRAM',color:palette[i%palette.length],points:xs.map(x=>{const r=rows.find(r=>r.dram_gb===n&&r.read_gbps===x);return{x,y:value(r,key),row:r}})})),xLabel:'SSD 读带宽（GB/s / TP）'}}
+function seriesFor(key){const rows=loadRows(),bands=visibleBandwidths(rows);if(mode==='capacity'){const xs=values(rows,'dram_gb'),allBands=values(rows,'read_gbps');return {xs,series:bands.map(n=>({name:n+' GB/s / TP',color:palette[allBands.indexOf(n)%palette.length],points:xs.map(x=>{const r=rows.find(r=>r.dram_gb===x&&r.read_gbps===n);return{x,y:value(r,key),row:r}})})),xLabel:'P 侧 DRAM（GB）'}}const xs=bands;return {xs,series:values(rows,'dram_gb').map((n,i)=>({name:fmt(n,0)+' GB DRAM',color:palette[i%palette.length],points:xs.map(x=>{const r=rows.find(r=>r.dram_gb===n&&r.read_gbps===x);return{x,y:value(r,key),row:r}})})),xLabel:'SSD 读带宽（GB/s / TP）'}}
 const extraPlots={};
 function renderExtraCharts(){
  const rows=selection.slice().sort((a,b)=>a.read_gbps-b.read_gbps||a.dram_gb-b.dram_gb);
@@ -99,7 +157,7 @@ function renderCharts(){
 }
 function configureCompare(level=0){const rows=loadRows(),drams=values(rows,'dram_gb'),ref=$('referenceDram').value||'256',read=$('referenceRead').value||'2',small=$('smallerDram').value||'128';if(level<=0)options('referenceDram',drams.slice(1).map(v=>[v,fmt(v,0)+' GB']),ref);if(level<=1){const rs=rows.filter(r=>r.dram_gb===+$('referenceDram').value);options('referenceRead',values(rs,'read_gbps').map(v=>[v,v+' GB/s / TP']),read);options('smallerDram',drams.filter(v=>v<+$('referenceDram').value).map(v=>[v,fmt(v,0)+' GB']),small)}renderCompare()}
 function renderCompare(){if($('comparisonPanel').hidden)return;const rows=loadRows(),ref=rows.find(r=>r.dram_gb===+$('referenceDram').value&&r.read_gbps===+$('referenceRead').value),key=$('compareMetric').value,cut=+$('referenceRead').value;compareRows=rows.filter(r=>r.dram_gb===+$('smallerDram').value&&r.read_gbps>=cut).sort((a,b)=>a.read_gbps-b.read_gbps);const xs=compareRows.map(r=>r.read_gbps),v=value(ref,key),series=[{name:'较小 DRAM '+$('smallerDram').value+' GB',color:'#187d6b',points:compareRows.map(r=>({x:r.read_gbps,y:value(r,key),row:r}))},{name:'参考 '+$('referenceDram').value+' GB / '+cut+' GB/s',color:'#b56e26',dashed:true,points:xs.map(x=>({x,y:v,row:ref}))}];plot('compareChart',xs,series,key,'SSD 读带宽（GB/s / TP）');$('compareLegend').innerHTML=series.map(s=>'<span><i style="background:'+s.color+'"></i>'+s.name+'</span>').join('');$('compareNote').textContent=Number.isFinite(v)?'参考值 '+fmt(v)+' '+metrics.get(key).unit+'；只改变横轴展示的 SSD 读带宽，预算、负载和 speedup 保持当前筛选。':'参考配置尚未完成或缺少该指标，因此不画参考虚线。'}
-function render(){selection=loadRows().filter(r=>$('bandwidth').value==='all'||r.read_gbps===+$('bandwidth').value);const counts={};for(const r of selection)counts[r.status]=(counts[r.status]||0)+1;$('status').textContent=`${16384} token / 轮 · ${$('factor').value}× 叠加 · speedup=${$('speed').value} · ${selection.length} 组：`+Object.entries(counts).map(([k,v])=>k+' '+v).join('，');$('selectionNote').textContent=DATA.model==='minimax'?'MiniMax 为 FP8 计算、BF16 KV；P/D 使用固定单轮 16,384 token 预算和自动 HBM KV 容量。'+($('outputMode').value==='one'?'单 token 组的 TPOT 和联合 SLA 留空。':''):'本页只汇总 H200 EP8 的场景 1 扫描；原始 8× 包的额外吞吐加压、Prefill 排队分析保持独立。';configureCompare(0);renderCharts();$('tableHead').innerHTML='<tr>'+['P DRAM（GB）','SSD 读（GB/s/TP）',...DATA.columns].map(v=>'<th>'+v+'</th>').join('')+'</tr>';$('tableRows').innerHTML=selection.slice().sort((a,b)=>a.read_gbps-b.read_gbps||a.dram_gb-b.dram_gb).map(r=>'<tr>'+[fmt(r.dram_gb,0),fmt(r.read_gbps,0),...r.cells].map(v=>'<td>'+v+'</td>').join('')+'</tr>').join('');$('tableSummary').textContent=`查看所选组合的完整数据（${selection.length} 行）`;$('tableNote').textContent=`当前显示 ${selection.length} 行。未完成行保留状态；不会沿用其他配置的数值。`}
+function render(){const rows=loadRows(),bands=new Set(visibleBandwidths(rows));selection=rows.filter(r=>bands.has(r.read_gbps));const counts={};for(const r of selection)counts[r.status]=(counts[r.status]||0)+1;$('status').textContent=`${16384} token / 轮 · ${$('factor').value}× 叠加 · speedup=${$('speed').value} · ${selection.length} 组：`+Object.entries(counts).map(([k,v])=>k+' '+v).join('，');$('selectionNote').textContent=DATA.model==='minimax'?'MiniMax 为 FP8 计算、BF16 KV；P/D 使用固定单轮 16,384 token 预算和自动 HBM KV 容量。'+($('outputMode').value==='one'?'单 token 组的 TPOT 和联合 SLA 留空。':''):'本页只汇总 H200 EP8 的场景 1 扫描；原始 8× 包的额外吞吐加压、Prefill 排队分析保持独立。';configureCompare(0);renderCharts();$('tableHead').innerHTML='<tr>'+['P DRAM（GB）','SSD 读（GB/s/TP）',...DATA.columns].map(v=>'<th>'+v+'</th>').join('')+'</tr>';$('tableRows').innerHTML=selection.slice().sort((a,b)=>a.read_gbps-b.read_gbps||a.dram_gb-b.dram_gb).map(r=>'<tr>'+[fmt(r.dram_gb,0),fmt(r.read_gbps,0),...r.cells].map(v=>'<td>'+v+'</td>').join('')+'</tr>').join('');$('tableSummary').textContent=`查看所选组合的完整数据（${selection.length} 行）`;$('tableNote').textContent=`当前显示 ${selection.length} 行。未完成行保留状态；不会沿用其他配置的数值。`}
 function hover(e){const id=e.currentTarget.id,g=plots[id];if(!g?.x||!g.xs.length)return;const rect=e.currentTarget.getBoundingClientRect(),px=e.clientX-rect.left;if(px<g.L||px>g.R)return;const nearest=g.xs.reduce((best,v)=>Math.abs(g.x(v)-px)<Math.abs(g.x(best)-px)?v:best,g.xs[0]);const tip=e.currentTarget.parentElement.querySelector('.tip');tip.innerHTML='<strong>'+(id==='compareChart'||mode==='read'?'读带宽 '+nearest+' GB/s/TP':'DRAM '+fmt(nearest,0)+' GB')+'</strong><br>'+g.series.map(s=>{const p=s.points.find(p=>p.x===nearest);return '<span style="color:'+s.color+'">●</span> '+s.name+'：'+(Number.isFinite(p?.y)?fmt(p.y)+' '+metrics.get(g.key).unit:(p?.row?.status||'无配置'))}).join('<br>');tip.style.display='block';tip.style.left=Math.max(0,Math.min(px+15,g.w-325))+'px';tip.style.top=Math.max(0,e.clientY-rect.top-75)+'px'}
 for(const id of ['reuseChart','metricChart','compareChart']){$(id).onpointermove=hover;$(id).onpointerleave=() => $(id).parentElement.querySelector('.tip').style.display='none'}
 $('outputControl').hidden=DATA.model!=='minimax';$('outputMode').onchange=()=>configure(0);$('factor').onchange=()=>configure(1);$('speed').onchange=()=>configure(2);$('bandwidth').onchange=render;for(const id of ['reuse','metric','axis'])$(id).onchange=renderCharts;for(const [id,level] of [['referenceDram',1],['referenceRead',2],['smallerDram',2]])$(id).onchange=()=>configureCompare(level);$('compareMetric').onchange=renderCompare;
