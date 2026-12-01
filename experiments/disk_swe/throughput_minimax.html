@@ -13,7 +13,7 @@
 
 
 <section id="timeline"><div class="section-head"><div><h2>观察配置与时间范围</h2><p>全部图表共用所选配置和时间范围，悬停时联动定位。</p></div><button id="refreshIndex" type="button">刷新配置索引</button></div>
-<div class="panel"><div class="controls"><label>输出 token<select id="outputMode"><option value="original">原始输出长度</option><option value="one">每条 1 token</option></select></label><label>叠加负载<select id="speedup" aria-label="会话叠加倍率"></select></label>
+<div class="panel"><div class="controls"><label>输出 token<select id="outputMode"><option value="original">原始输出长度</option><option value="one">每条 1 token</option></select></label><label>叠加负载<select id="speedup" aria-label="会话叠加倍率"></select></label><label>speedup<select id="replaySpeed" aria-label="回放速度系数"></select></label>
 <div><div class="config"><label>DRAM<select id="dramA" aria-label="DRAM 容量"></select></label><label>读带宽<select id="bwA" aria-label="SSD 读带宽"></select></label></div></div>
 
 <label>时间范围<select id="window"><option value="busy">所选配置积压最高的一天</option><option value="main">主要负载 · 前 28.97 天</option><option value="whole">全部到达 · 47.60 天</option><option value="peak">最高输入量 · 5 分钟</option><option value="custom">自定义范围</option></select></label>
@@ -201,7 +201,11 @@ const values=(rows,key)=>[...new Set(rows.map(r=>r[key]))].sort((a,b)=>a-b);
 async function syncFamilyUI(factorsChanged=true){
  if(!index.length)return;
  const factor=+$('speedup').value||32;
- const group=modeRows().filter(r=>r.factor===factor);
+ const byFactor=modeRows().filter(r=>r.factor===factor);
+ const speeds=values(byFactor,'speed'), current=+$('replaySpeed').value;
+ options($('replaySpeed'),speeds,'',speeds.includes(current)?current:speeds[0]);
+ $('replaySpeed').disabled=speeds.length<2;
+ const group=byFactor.filter(r=>r.speed===+$('replaySpeed').value);
  const keep=+$('dramA').value, read=+$('bwA').value;
  if(factorsChanged)options($('dramA'),values(group,'dram'),' GB',values(group,'dram').includes(keep)?keep:256);
  const subgroup=group.filter(r=>r.dram===+$('dramA').value);
@@ -251,6 +255,7 @@ async function reload(){
  }catch(e){$('status').textContent=e.message}
 }
 $('speedup').addEventListener('change',()=>syncFamilyUI());
+$('replaySpeed').addEventListener('change',()=>syncFamilyUI());
 $('refreshIndex').onclick=reload;
 let resizeTimer;window.addEventListener('resize',()=>{clearTimeout(resizeTimer);resizeTimer=setTimeout(render,80)});
 reload();
