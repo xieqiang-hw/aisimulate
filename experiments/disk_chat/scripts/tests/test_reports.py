@@ -55,6 +55,36 @@ class MetricsTests(unittest.TestCase):
         path.write_text('{"completed_requests": 2, "mean_ttft_ms": 10, "per_request": [' + ' ' * 200000 + ']}')
         self.assertEqual(report.summary_prefix(path), {"completed_requests": 2, "mean_ttft_ms": 10})
 
+    def test_pruned_details_require_agreement_with_retained_summary(self):
+        prediction = self.root / "prediction"
+        prediction.mkdir()
+        run = self.root / "run.json"
+        run.write_text(json.dumps({"max_requests": 0, "selected_requests": 1,
+                                   "status": "completed", "returncode": 0}))
+        resource = prediction / "resource-runtime.json"
+        resource.write_text(json.dumps({"status": "completed", "exit_code": 0}))
+        summary_path = prediction / "prediction.json"
+        summary = {"completed_requests": 1, "goodput_completed_requests": 1,
+                   "p99_ttft_ms": 200, "mean_ttft_ms": 200, "mean_tpot_ms": 10,
+                   "first_admission_prefix_cache_reused_ratio": 0.8,
+                   "per_request": [{}]}
+        summary_path.write_text(json.dumps(summary))
+        details = self.requests([self.row(100, 50, 20, 10, 100)])
+        details = details.rename(prediction / details.name)
+        self.assertEqual(report.completed_metrics(run, 1, self.root)["hbm"], 50)
+
+        details.unlink()
+        summary["per_request"] = []
+        summary_path.write_text(json.dumps(summary))
+        self.assertEqual(report.completed_metrics(run, 1, self.root)["hbm"], 50)
+
+        summary["p99_ttft_ms"] = 500
+        summary_path.write_text(json.dumps(summary))
+        metrics = report.completed_metrics(run, 1, self.root)
+        self.assertNotIn("hbm", metrics)
+        self.assertEqual(metrics["reuse"], 80)
+        self.assertEqual(metrics["p99_ttft"], 0.5)
+
     def test_swe_nearest_rank_percentile(self):
         self.assertEqual(report.percentile99(list(range(101))), 99)
 

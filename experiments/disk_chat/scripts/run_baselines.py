@@ -207,16 +207,18 @@ def execute(cases, args):
         case["config_path"] = str(path)
         if not args.dry_run and case["fingerprint"] in reusable:
             case.update(status="skipped_completed", prior_run_json=reusable[case["fingerprint"]])
+    reference = getattr(args, "reference", BASE.parent / "disk_swe/glm52_experiments.html")
     plan = {"schema": "chat-baseline-v1", "created_utc": stamp, "output": str(output),
-            "reference": str(BASE.parent / "disk_swe/glm52_experiments.html"),
-            "reference_sha256": sha256(BASE.parent / "disk_swe/glm52_experiments.html"),
+            "reference": str(reference),
+            "reference_sha256": sha256(reference),
             "template": str(args.template), "template_sha256": sha256(args.template),
             "runner": str(RUNNER), "runner_sha256": sha256(RUNNER),
             "script_sha256": sha256(Path(__file__)),
             "git_revision": subprocess.check_output(["git", "-C", str(REPO), "rev-parse", "HEAD"], text=True).strip(),
             "python": sys.version, "dry_run": args.dry_run, "jobs": args.jobs,
             "max_active_runners": 0,
-            "overlay_factor": 1, "speedup": args.speedup, "max_requests": args.max_requests,
+            "overlay_factor": getattr(args, "overlay_factor", 1), "speedup": args.speedup,
+            "max_requests": args.max_requests,
             "sla": {"ttft_ms": 1000, "tpot_ms": 30}, "cases": cases}
     plan_path = output / "sweep.json"
     save(plan_path, plan)

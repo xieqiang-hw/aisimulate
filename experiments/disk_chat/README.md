@@ -180,6 +180,8 @@ cases/<case>/<UTC timestamp>/
 
 ## 实验结果记录
 
+- MiniMax-M2.5 / H100 64 GB 的 Qwen Chat、Mooncake Chat 扫描：[Markdown](minimax_experiments.md) · [HTML](minimax_experiments.html)。
+
 - [Trace 负载特征对比](trace_comparison.md)（SWE 原速包与七个 Chat 包的到达、长度和前缀统计）。
 
 - [GLM-5.2 实验记录](glm52_experiments.md)：七组正式全量 baseline 的性能、复用与运行资源。
@@ -213,4 +215,4 @@ cases/<case>/<UTC timestamp>/
 
 `--fail-fast` 在检测到失败后停止派发新组，已启动组正常结束并回收；Ctrl+C 会终止并回收全部活动组并保存中断状态。失败、待运行和中断案例可通过已有的 `--skip-completed-from /absolute/path/sweep.json` 补跑。自定义档位仍可配合 `--sweep --p-dram-gb ... --read-bandwidths ...` 使用。
 
-HTML 由 `scripts/build_chat_dashboard.py` 直接适配 `../disk_swe/scripts/model_report_dashboard.html`，保留其 CSS、卡片、标签页、Canvas 图表和折叠表格。`scripts/chat_experiments_dashboard.html` 是自动生成的模板副本，不要手工修改；格式调整应修改适配器或共享源模板。数据集筛选作用于所有图表、对照和导出，避免将不同数据集连成同一条曲线。
+两套 Chat 报告共用 `scripts/chat_experiments_dashboard.html`，该模板沿用 SWE 的布局和图表。自动刷新每两分钟检查各模型的运行清单。手动更新 MiniMax 时给 `refresh_experiments.py` 传入 `--model minimax`。

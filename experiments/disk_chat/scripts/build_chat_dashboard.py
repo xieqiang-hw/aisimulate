@@ -1,16 +1,14 @@
 """Adapt the repository's shared SWE report template for per-dataset chat scans.
 
-The visual template is read from disk_swe, not independently restyled here.
-Only chat data bindings, scope text and the dataset selector are adapted.
+The Chat template preserves the adapted SWE layout and includes dataset filters.
 """
 from __future__ import annotations
 
-import hashlib
 import json
 from pathlib import Path
 
 BASE = Path(__file__).resolve().parents[1]
-SHARED_TEMPLATE = BASE.parent / "disk_swe/scripts/model_report_dashboard.html"
+CHAT_TEMPLATE = Path(__file__).with_name("chat_experiments_dashboard.html")
 COLUMNS = [
     ("status", "状态"), ("completed", "完成请求"), ("sla", "联合 SLA 达标率"),
     ("p99_ttft", "P99 TTFT（秒）"), ("mean_ttft", "平均 TTFT（秒）"), ("tpot", "TPOT（ms）"),
@@ -42,16 +40,17 @@ def cell(row, key):
 def payload(data):
     rows, datasets = [], {}
     for row in data["rows"]:
-        rows.append({**row, "dram_gb": row["p_dram_gb"], "factor": 1,
+        rows.append({**row, "dram_gb": row["p_dram_gb"], "factor": row.get("factor", 1),
                      "source": row.get("run_json") or row["sweep"],
                      "cells": [cell(row, key) for key, _ in COLUMNS]})
-        datasets[row["dataset"]] = {
+        datasets.setdefault(row["dataset"], {
             "requests": row["expected"], "sessions": row.get("sessions"),
             "span_seconds": row.get("span_seconds"), "arrival_kind": row.get("arrival_kind"),
             "source_block_size": row.get("source_block_size"),
-        }
-    return {
-        "model": "glm52", "generated": data["generated"], "rows": rows,
+        })
+    model = data.get("model", "glm52")
+    result = {
+        "model": model, "generated": data["generated"], "rows": rows,
         "datasets": datasets, "warnings": data["warnings"],
         "columns": [label for _, label in COLUMNS],
         "metrics": [{"key": key, "label": label, "unit": unit} for key, label, unit in data["metrics"]],
@@ -74,6 +73,15 @@ def payload(data):
         },
     }
 
+    if model == "minimax":
+        result["info"].update(
+            name="MiniMax-M2.5 · Chat",
+            model="MiniMaxAI/MiniMax-M2.5",
+            hardware="H100 SXM，每卡 HBM 64 GB",
+            precision="FP8 block 计算，BF16 Attention / KV",
+        )
+    return result
+
 
 def replace_once(page, before, after):
     if page.count(before) != 1:
@@ -82,56 +90,10 @@ def replace_once(page, before, after):
 
 
 def template():
-    original = SHARED_TEMPLATE.read_text()
-    page = original
-    changes = [
-        ("SWE-CHAT · 场景 1 · 本地 DRAM 与 SSD", "CHAT TRACE · 场景 1 · 本地 DRAM 与 SSD"),
-        ("grid-template-columns:repeat(5,1fr)", "grid-template-columns:repeat(6,1fr)"),
-        ('<div class="controls"><label>单轮 token 预算', '<div class="controls"><label>数据集<select id="datasetSelect"></select></label><label>单轮 token 预算'),
-        ("__DATA__", "__REPORT_DATA__"),
-        ("function loadRows(){return DATA.rows.filter(r=>r.budget===+$('budget').value&&r.factor===+$('factor').value&&r.speedup===+$('speed').value)}",
-         "function datasetRows(){return DATA.rows.filter(r=>r.dataset===$('datasetSelect').value)}\nfunction loadRows(){return datasetRows().filter(r=>r.budget===+$('budget').value&&r.factor===+$('factor').value&&r.speedup===+$('speed').value)}"),
-        ("const rows=DATA.rows.filter(r=>r.budget===+$('budget').value);options('factor'", "const rows=datasetRows().filter(r=>r.budget===+$('budget').value);options('factor'"),
-        ("const rows=DATA.rows.filter(r=>r.budget===+$('budget').value&&r.factor===+$('factor').value);options('speed'", "const rows=datasetRows().filter(r=>r.budget===+$('budget').value&&r.factor===+$('factor').value);options('speed'"),
-        ("function render(){selection=loadRows()", "function render(){renderDatasetInfo();selection=loadRows()"),
-        ("$('status').textContent=`${$('budget').value} token / 轮", "$('status').textContent=`${$('datasetSelect').value} · ${$('budget').value} token / 轮"),
-        ("$('selectionNote').textContent=DATA.model==='minimax'?'MiniMax 为 FP8 计算、BF16 KV；自动 HBM KV 容量随单轮预算变化，不能将预算扫描视作只改变调度而容量不变。':'本页只汇总 H200 EP8 的场景 1 扫描；原始 8× 包的额外吞吐加压、Prefill 排队分析保持独立。';",
-         "$('selectionNote').textContent='当前数据集独立绘制 DRAM 与读带宽扫描；未完成和缺失指标不画成 0。原始时间轴 1×，speedup 与会话叠加倍率分别记录。';"),
-        ("options('referenceDram',drams.slice(1).map", "options('referenceDram',(drams.length>1?drams.slice(1):drams).map"),
-        ("$('intro').textContent='按模型统一查看 DRAM、SSD 带宽与调度预算扫描。不同负载、speedup 和预算独立筛选，避免将不同配置结果混在一条曲线中。';",
-         "$('intro').textContent='按数据集查看 DRAM、SSD 带宽与请求性能。页面布局与 SWE 实验页保持一致，不同数据集、speedup 和预算独立筛选。';"),
-        ("<p id=\"modelNote\"></p>", '<p id="modelNote"></p><details><summary>所选组合的原始结果与运行资源</summary><div id="sourcePaths"></div></details>'),
-        ("renderCharts();$('tableHead').innerHTML=", "renderCharts();renderSources();$('tableHead').innerHTML="),
-        ("<th>预算 token</th><th>标称倍率</th>", "<th>数据集</th><th>预算 token</th><th>标称倍率</th>"),
-        ("const k=[r.budget,r.factor,r.speedup].join('/')", "const k=[r.dataset,r.budget,r.factor,r.speedup].join('/')"),
-        ("[fmt(r.budget,0),r.factor+'×',r.speedup,rs.length", "[r.dataset,fmt(r.budget,0),r.factor+'×',r.speedup,rs.length"),
-        ("n('失败')+n('已中断')", "n('失败')+n('已中断')+n('结果校验失败')"),
-        ("来源索引随结果内嵌于本 HTML；旧分散报告存档在 analysis/model_reports/source_documents/，不再作为顶层入口。原始实验目录与数据包保留。",
-         "来源索引随结果内嵌于本 HTML；原始结果与数据包保留。刷新脚本：experiments/disk_chat/scripts/refresh_experiments.py。"),
-        ("['budget','overlay_factor','speedup','dram_GB','SSD_read_GBps_per_TP',...DATA.columns]", "['dataset','budget','overlay_factor','speedup','dram_GB','SSD_read_GBps_per_TP',...DATA.columns]"),
-        ("[r.budget,r.factor,r.speedup,r.dram_gb,r.read_gbps,...r.cells]", "[r.dataset,r.budget,r.factor,r.speedup,r.dram_gb,r.read_gbps,...r.cells]"),
-        ("a.download=DATA.model+'_experiments.csv'", "a.download=$('datasetSelect').value+'_glm52_experiments.csv'"),
-        ("options('budget',values(DATA.rows,'budget').map(v=>[v,fmt(v,0)+' token']),'16384');",
-         "options('datasetSelect',Object.keys(DATA.datasets).map(v=>[v,v]),'qwen-chat');options('budget',values(datasetRows(),'budget').map(v=>[v,fmt(v,0)+' token']),'16384');"),
-        ("$('budget').onchange=()=>configure(0);", "$('datasetSelect').onchange=()=>{options('budget',values(datasetRows(),'budget').map(v=>[v,fmt(v,0)+' token']),'16384');configure(0)};$('budget').onchange=()=>configure(0);"),
-        ("window.reportTest={model:DATA.model,rows:DATA.rows.length,selected:selection.length,groups:scope.size}",
-         "window.reportTest={model:DATA.model,rows:DATA.rows.length,selected:selection.length,groups:scope.size,dataset:$('datasetSelect').value}"),
-    ]
-    for before, after in changes:
-        page = replace_once(page, before, after)
-    extra = r'''
-function renderDatasetInfo(){
- const name=$('datasetSelect').value,meta=DATA.datasets[name];if(!meta)return;
- $('dataset').innerHTML=infoRows([['数据集',name],['回放规模','每组 '+fmt(meta.requests,0)+' 条请求'],['会话数',meta.sessions==null?'未提供显式会话 ID':fmt(meta.sessions,0)],['时间跨度',fmt(meta.span_seconds,3)+' 秒'],['到达时间',meta.arrival_kind==='synthetic_poisson'?'合成 Poisson 到达':'真实观测到达'],['上下文',DATA.info.context],['时间口径','原始时间轴 1×；speedup 小于 1 会放大请求间隔'],['联合 SLA',DATA.info.sla]]);
- $('datasetFootnote').innerHTML='<strong>适用范围</strong><br>'+infoEscape(DATA.info.note);
-}
-function renderSources(){
- $('sourcePaths').innerHTML=selection.map(r=>'<div style="padding:12px 0;border-top:1px solid var(--line)"><strong>'+infoEscape(r.dataset)+' · '+fmt(r.dram_gb,0)+' GB · '+fmt(r.read_gbps)+' GB/s/TP · '+infoEscape(r.status)+'</strong><p class="small">运行：<code>'+infoEscape(r.run_json||r.sweep)+'</code></p><p class="small">配置：<code>'+infoEscape(r.config_path||'—')+'</code></p><p class="small">实际内存预算：'+fmt(r.values.memory_budget_gb)+' GB；RSS 峰值：'+fmt(r.values.memory)+' GB</p>'+(r.error?'<p class="small">'+infoEscape(r.error)+'</p>':'')+'</div>').join('');
-}
-'''
-    page = replace_once(page, "const info=DATA.info;", extra + "\nconst info=DATA.info;")
-    digest = hashlib.sha256(original.encode()).hexdigest()
-    return "<!-- Generated from disk_swe/scripts/model_report_dashboard.html; SHA256 " + digest + "; adapted by build_chat_dashboard.py. -->\n" + page
+    page = CHAT_TEMPLATE.read_text()
+    if page.count("__REPORT_DATA__") != 1:
+        raise ValueError("Chat HTML template must have exactly one data placeholder")
+    return page
 
 
 def render(data):

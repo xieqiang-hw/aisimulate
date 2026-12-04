@@ -14,7 +14,8 @@ class SharedLayoutTests(unittest.TestCase):
                      'stackChart', 'ssdReadChart', 'tableRows', 'scopeRows', 'datasetSelect'):
             self.assertIn(f'id="{name}"', page)
         self.assertEqual(page.count('__REPORT_DATA__'), 1)
-        self.assertIn('function loadRows(){return datasetRows().filter', page)
+        self.assertIn('function workloadRows(){return datasetRows().filter', page)
+        self.assertIn('function loadRows(){return workloadRows().filter', page)
         self.assertNotIn('旧分散报告存档在', page)
 
     def test_payload_keeps_dataset_identity_and_unrounded_values(self):

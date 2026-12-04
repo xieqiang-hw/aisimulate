@@ -30,6 +30,19 @@ elements.get('axis').value='zero';elements.get('axis').onchange();
 elements.get('download').click();assert(csv.includes('mooncake-chat'));assert(!csv.includes('qwen-chat'));assert(csv.includes('P99 TTFT'));
 assert.equal(vm.runInContext("value({status:'运行中',values:{sla:99}},'sla')",context),null);
 const ds=Object.keys(data.datasets).find(name=>data.rows.some(r=>r.dataset===name));elements.get('datasetSelect').value=ds;elements.get('datasetSelect').onchange();
+if(data.rows.some(r=>r.dataset===ds&&r.warmup_fraction===0.3)){
+ elements.get('factor').value='1';elements.get('factor').onchange();
+ assert.equal(elements.get('warmupTabs').hidden,false);
+ for(const [id,ratio] of [['warmupLow',0.1],['warmupHigh',0.3]]){
+  elements.get(id).click();
+  assert.equal(selected().length,35);
+  assert(selected().every(r=>r.factor===1&&r.warmup_fraction===ratio));
+  elements.get('download').click();assert(csv.includes('warmup_fraction'));
+ }
+ elements.get('factor').value='4';elements.get('factor').onchange();
+ assert.equal(elements.get('warmupTabs').hidden,true);
+ assert(selected().length>0);assert(selected().every(r=>r.factor===4&&r.warmup_fraction===0));
+}
 const available=[...new Set(selected().map(r=>r.read_gbps))];elements.get('bandwidth').value=String(available[0]);elements.get('bandwidth').onchange();assert(selected().every(r=>r.read_gbps===available[0]));
 elements.get('bandwidth').value='all';elements.get('bandwidth').onchange();
 for(const id of ['capacityTab','readTab','compareTab','stackChart','ssdReadChart','tableRows','scopeRows'])assert(elements.has(id));

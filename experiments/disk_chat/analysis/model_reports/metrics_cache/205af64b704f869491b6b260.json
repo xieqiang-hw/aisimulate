@@ -1,0 +1,51 @@
+{
+  "signature": [
+    [
+      "/home/xieqiang/project/results/chat-minimax-h100-64gb-sweep/20261202T021744.075772Z/cases/mooncake-chat_minimax_h100_64gb_p1000gb_read1_1x/20261202T022239.802234Z/run.json",
+      1667,
+      1796178171429411027
+    ],
+    [
+      "/home/xieqiang/project/results/chat-minimax-h100-64gb-sweep/20261202T021744.075772Z/cases/mooncake-chat_minimax_h100_64gb_p1000gb_read1_1x/20261202T022239.802234Z/prediction/prediction.json",
+      41986373,
+      1796178170904121808
+    ],
+    [
+      "/home/xieqiang/project/results/chat-minimax-h100-64gb-sweep/20261202T021744.075772Z/cases/mooncake-chat_minimax_h100_64gb_p1000gb_read1_1x/20261202T022239.802234Z/prediction/requests.jsonl",
+      30024113,
+      1796178171195303261
+    ],
+    [
+      "/home/xieqiang/project/results/chat-minimax-h100-64gb-sweep/20261202T021744.075772Z/cases/mooncake-chat_minimax_h100_64gb_p1000gb_read1_1x/20261202T022239.802234Z/prediction/resource-runtime.json",
+      668,
+      1796178171394064408
+    ],
+    [
+      "/home/xieqiang/project/aisimulate/experiments/disk_chat/scripts/refresh_experiments.py",
+      29755,
+      1796193708517594148
+    ]
+  ],
+  "metrics": {
+    "hbm": 4.947083965039034,
+    "dram": 13.033528370889137,
+    "ssd": 19.35737824948513,
+    "reuse": 37.3379905854133,
+    "input_tokens": 144793823,
+    "adjusted_coverage": 12031,
+    "adjusted_mean": 0.5522989135949266,
+    "adjusted_p99": 3.3612317832575167,
+    "completed": 12031,
+    "sla": 48.16723464383676,
+    "p99_ttft": 7.018689826125745,
+    "mean_ttft": 1.561699670420459,
+    "tpot": 14.607412252732226,
+    "ssd_read": 0.889729974272,
+    "wall_seconds": 11.448707825002202,
+    "memory": 0.50948096,
+    "memory_budget_gb": 16.866890956,
+    "memory_budget_mode": "auto",
+    "rps": null,
+    "simulation_seconds": 3547.7681097771124
+  }
+}
