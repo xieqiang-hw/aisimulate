@@ -54,6 +54,8 @@ def number(text):
 
 def finish_row(row):
     row['id']=row_key(row) + ('/output1' if row.get('output_token_limit') == 1 else '')
+    if row.get('context_limit', 131072) != 131072:
+        row['id'] += f"/context{row['context_limit']}"
     row['cells']=(row['cells']+['—']*len(COLUMNS))[:len(COLUMNS)]
     row['status']=row['cells'][0]
     row['values']={k:number(row['cells'][i]) for k,i in KEYS.items()}
@@ -103,13 +105,15 @@ def supplement_rows():
         path=Path(filename)
         if not path.is_file():continue
         plan=json.loads(path.read_text())
-        if len(plan.get('cases',[]))<30:continue # exclude smoke plans
+        cases=plan.get('cases',[])
+        if len(cases)<30 and not plan.get('include_in_report') and not any(c.get('context_limit')==700000 for c in cases):continue # exclude legacy smoke plans
         for c in plan['cases']:
             if c.get('budget') != 16384:continue
             cells=c.get('metrics_cells') or [LABELS.get(c['status'],c['status'])]+['—']*(len(COLUMNS)-1)
             r=dict(model='minimax',factor=c['factor'],speedup=c['speedup'],budget=c['budget'],dram_gb=c['dram_gb'],
                    read_gbps=c['read_gbps'],group='预算补测',source=str(path),cells=list(cells),
-                   detail_available=not c.get('details_pruned',False),error=c.get('error'))
+                   detail_available=not c.get('details_pruned',False),error=c.get('error'),
+                   context_limit=c.get('context_limit',131072), expected_requests=c.get('expected_requests',607190))
             rows.append(finish_row(r))
     return rows
 
@@ -201,20 +205,32 @@ def config_info(model):
     return shared
 
 
+def report_info(model, rows):
+    info=config_info(model)
+    limits=sorted({r.get('context_limit',131072) for r in rows})
+    if len(limits)>1:
+        info['context']='128K／700k，按输入与输出合计筛选，保留 output_token_ids'
+        info['requests']='128K 607,190 条／700k 709,301 条'
+    return info
+
+
 def markdown(model,rows,stamp):
-    info=config_info(model);counts=Counter(r['status'] for r in rows)
+    info=report_info(model,rows);counts=Counter(r['status'] for r in rows)
     text=f'# {info["name"]} · SWE-chat 场景 1 实验\n\n统一记录本模型在固定单轮 16,384 token 预算下的 DRAM、SSD 带宽与负载扫描。{info["note"]}\n\n'
     text+=f'更新时间：{stamp}。共 {len(rows)} 组；'+ '，'.join(f'{k} {v} 组' for k,v in counts.items())+'。\n\n'
     text+='## 1. 配置与数据\n\n| 项目 | 内容 |\n|---|---|\n'
     for key,title in [('model','模型'),('hardware','GPU'),('precision','精度'),('deployment','部署'),('parallelism','并行'),('hbm','HBM KV'),('cache','缓存'),('ssd','SSD'),('transfer','传输'),('scheduler','调度'),('token_budget','单轮 token 预算'),('sla','联合 SLA'),('context','上下文')]:text+=f'| {title} | {info[key]} |\n'
-    text+=f'\n每组全量 {info["requests"]:,} 条请求。{info["source"]}。speedup 小于 1 表示时间间隔放大，不等于更高的叠加倍率。\n\n'
+    size=info["requests"]
+    size=f"{size:,} 条请求" if isinstance(size,int) else size
+    text+=f'\n每组全量 {size}。{info["source"]}。speedup 小于 1 表示时间间隔放大，不等于更高的叠加倍率。\n\n'
     text+='扣排队后 TTFT 仅扣除 P 首次准入前调度等待，保留 KV 恢复、后续 chunk、交接与 D 侧等待。原始联合 SLA 不变。GB/TB 采用十进制；复用率按首次准入复用 token 总数／输入 token 总数。\n\n'
     if model=='minimax':text+='早期预算补测在汇总校验后清理逐请求明细，只保留配置、汇总和日志；新增调度轨迹补测保留逐请求结果与 gzip 调度记录。缺失项不从旧实验拼补。\n\n'
     text+='## 2. 实验结果\n\n'
-    groups=sorted({(r['budget'],r['factor'],r['speedup'],r.get('output_token_limit',0)) for r in rows})
-    for budget,factor,speed,limit in groups:
-        rs=[r for r in rows if (r['budget'],r['factor'],r['speedup'],r.get('output_token_limit',0))==(budget,factor,speed,limit)];cs=Counter(r['status'] for r in rs)
+    groups=sorted({(r['budget'],r['factor'],r['speedup'],r.get('output_token_limit',0),r.get('context_limit',131072)) for r in rows})
+    for budget,factor,speed,limit,context in groups:
+        rs=[r for r in rows if (r['budget'],r['factor'],r['speedup'],r.get('output_token_limit',0),r.get('context_limit',131072))==(budget,factor,speed,limit,context)];cs=Counter(r['status'] for r in rs)
         suffix=' · 每条输出 1 token' if limit else ''
+        if model=='minimax':suffix+=' · '+('128K' if context==131072 else f'{context//1000}k')
         text+=f'### {factor}× 叠加 · speedup={speed:g}{suffix}\n\n共 {len(rs)} 组，已完成 {cs["已完成"]} 组。\n\n'
         cols=['P 侧 DRAM','SSD 读带宽（GB/s/TP）',*COLUMNS]
         text+='| '+' | '.join(cols)+' |\n| '+' | '.join(['---']*len(cols))+' |\n'
@@ -255,9 +271,9 @@ def refresh(model='all',budget_root=None,force=False):
             assert ordered and len({r['id'] for r in ordered})==len(ordered)
             assert all(len(r['cells'])==len(COLUMNS) for r in ordered)
             for r in ordered:
-                if r['status']=='已完成':assert number(r['cells'][1])==607190,(r['id'],r['cells'][1])
+                if r['status']=='已完成':assert number(r['cells'][1])==r.get('expected_requests',607190),(r['id'],r['cells'][1])
             stamp=datetime.now(ZoneInfo('Asia/Shanghai')).isoformat(timespec='seconds')
-            payload=dict(model=key,info=config_info(key),generated=stamp,columns=COLUMNS,metrics=[dict(key=k,label=l,unit=u) for k,l,u in METRICS],rows=ordered)
+            payload=dict(model=key,info=report_info(key,ordered),generated=stamp,columns=COLUMNS,metrics=[dict(key=k,label=l,unit=u) for k,l,u in METRICS],rows=ordered)
             atomic(BASE/(MODEL_FILES[key]+'.md'),markdown(key,ordered,stamp))
             template=Path(__file__).with_name('model_report_dashboard.html').read_text();assert template.count('__DATA__')==1
             html=template.replace('__DATA__',json.dumps(payload,ensure_ascii=False,separators=(',',':')).replace('</','<\\/'))

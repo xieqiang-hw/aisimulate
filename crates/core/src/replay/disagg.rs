@@ -4201,6 +4201,7 @@ where
     /// Advance to the next fully settled semantic timestamp while preserving
     /// the live engine, router, handoff, placement, and KV state.
     pub(crate) fn step(&mut self) -> Result<ReplayStepOutcome> {
+        self.progress.tick();
         let just_started = self.ensure_drive_started()?;
         if self.is_done() {
             return Ok(ReplayStepOutcome::Complete);

@@ -1866,6 +1866,7 @@ where
     /// Advance to the next fully settled semantic timestamp without rebuilding
     /// engine, router, placement, or KV state.
     pub(crate) fn step(&mut self) -> anyhow::Result<ReplayStepOutcome> {
+        self.progress.tick();
         let just_started = self.ensure_drive_started()?;
         if self.is_done() {
             return Ok(ReplayStepOutcome::Complete);

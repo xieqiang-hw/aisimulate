@@ -37,6 +37,7 @@ def main(*, default_config=BASE/'configs/hbm_only.yaml',
     p.add_argument('--speedup', type=float, default=1.0)
     p.add_argument('--output-token-limit', type=int, help='Cap output tokens per Mooncake request')
     p.add_argument('--max-requests', type=int, default=0, help='0 means all; otherwise chronological prefix, including tied boundary timestamps')
+    p.add_argument('--progress-interval-seconds', type=int, help='Write periodic replay progress to run.log')
     p.add_argument('--dry-run', action='store_true', help='Verify bundle, save and validate config without running simulation')
     p.add_argument('--export-html', action='store_true', help='Capture telemetry and dashboard; can be large for 16 weeks')
     p.add_argument('--capture-scheduler-trace', action='store_true', help='Stream native vLLM/TRT-LLM P/D iteration and scheduling metrics')
@@ -46,6 +47,8 @@ def main(*, default_config=BASE/'configs/hbm_only.yaml',
         p.error('speedup must be finite and positive; max-requests must be nonnegative')
     if args.output_token_limit is not None and args.output_token_limit <= 0:
         p.error('--output-token-limit must be positive')
+    if args.progress_interval_seconds is not None and args.progress_interval_seconds <= 0:
+        p.error('--progress-interval-seconds must be positive')
     bundle=args.bundle.expanduser().resolve()
     manifest_path=bundle/'manifest.json'
     if not manifest_path.is_file():
@@ -56,8 +59,9 @@ def main(*, default_config=BASE/'configs/hbm_only.yaml',
     model=config['engine']['model']
     if manifest.get('model_mapping',{}).get('target_model') != model:
         p.error(f'bundle target_model must be {model}')
-    if manifest.get('format') not in ('mooncake','mooncake-spooled') or manifest.get('trace_block_size')!=16:
-        p.error('expected converter Mooncake bundle with 16-token hash blocks')
+    trace_block_size = manifest.get('trace_block_size')
+    if manifest.get('format') not in ('mooncake','mooncake-spooled') or trace_block_size not in (16, 64):
+        p.error('expected converter Mooncake bundle with 16- or 64-token hash blocks')
     trace=bundle/'requests.jsonl'
     expected=manifest['files']['requests.jsonl']
     print('Verifying requests.jsonl SHA256 ...',flush=True)
@@ -87,6 +91,7 @@ def main(*, default_config=BASE/'configs/hbm_only.yaml',
     config['traffic']['source']['paths']=[str(trace)]
     # Official engine accepts the same JSONL via mooncake (including u32 hash IDs).
     config['traffic']['source']['format']='mooncake'
+    config['traffic']['source']['block_size'] = trace_block_size
     if args.output_token_limit is not None:
         config['traffic']['source']['output_token_limit']=args.output_token_limit
     config['traffic']['load']['speedup']=args.speedup
@@ -115,6 +120,8 @@ def main(*, default_config=BASE/'configs/hbm_only.yaml',
         print('Bundle and YAML validated; no simulation executed.',flush=True)
         return 0
     child_env=os.environ.copy()
+    if args.progress_interval_seconds is not None:
+        child_env['AISIM_REPLAY_PROGRESS_SECONDS']=str(args.progress_interval_seconds)
     child_env.pop('AISIM_SCHEDULER_TRACE_DIR', None)
     child_env.pop('AISIM_SCHEDULER_TRACE_COMPRESSION', None)
     if args.capture_scheduler_trace:

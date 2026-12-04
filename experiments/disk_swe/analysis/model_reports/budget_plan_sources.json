@@ -1,3 +1,7 @@
 [
-  "/mnt/e/aisim-results/swe-chat-minimax-h100-64gb-budget-supplement/queued-20261120/sweep.json"
+  "/mnt/e/aisim-results/swe-chat-minimax-h100-64gb-budget-supplement/queued-20261120/sweep.json",
+  "/mnt/d/aisim-results/swe-chat-minimax-700k-128x-speed0p25/sweep.json",
+  "/mnt/d/aisim-results/swe-chat-minimax-700k-32x-speed1/sweep.json",
+  "/mnt/d/aisim-results/swe-chat-minimax-700k-16x-speed1/sweep.json",
+  "/mnt/d/aisim-results/swe-chat-minimax-128k-16x-speed1/sweep.json"
 ]
